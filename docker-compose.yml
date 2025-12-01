@@ -1,0 +1,112 @@
+---
+
+services:
+  unbound:
+    image: klutchell/unbound:1.24.2
+    container_name: unbound
+    restart: unless-stopped
+    hostname: unbound
+    platform: linux/arm64
+    networks:
+      vpn_network:
+        ipv4_address: 10.2.0.200
+    volumes:
+      - ./unbound/unbound.conf:/opt/unbound/etc/unbound/unbound.conf:ro
+      - ./unbound/root.hints:/opt/unbound/etc/unbound/root.hints:ro
+    ports:
+      - "5335:53/tcp"
+      - "5335:53/udp"
+    healthcheck:
+      test: ["CMD", "drill", "@127.0.0.1", "cloudflare.com"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  pihole:
+    image: pihole/pihole:2025.11.1
+    container_name: pihole
+    restart: unless-stopped
+    hostname: pihole
+    depends_on:
+      - unbound
+    networks:
+      vpn_network:
+        ipv4_address: 10.2.0.100
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "8888:80/tcp"
+      - "8443:443/tcp"
+    environment:
+      TZ: ${TZ}
+      WEBPASSWORD: ${WEBPASSWORD}
+      ServerIP: '10.2.0.100'
+      DNS1: '10.2.0.200#53'
+      DNS2: 'no'
+      DNSSEC: 'true'
+      DNSMASQ_LISTENING: 'all'
+      PIHOLE_DNS_: '10.2.0.200#53'
+      REV_SERVER: 'true'
+      REV_SERVER_DOMAIN: 'local'
+      REV_SERVER_TARGET: '192.168.1.1'
+      REV_SERVER_CIDR: '192.168.1.0/24'
+      VIRTUAL_HOST: 'pihole.local'
+      FTLCONF_REPLY_ADDR4: '10.2.0.100'
+    volumes:
+      - ./pihole/etc-pihole:/etc/pihole
+      - ./pihole/etc-dnsmasq.d:/etc/dnsmasq.d
+    dns:
+      - 127.0.0.1
+      - 10.2.0.200
+    cap_add:
+      - NET_ADMIN
+    healthcheck:
+      test: ["CMD", "dig", "+short", "+norecurse", "+retry=0", "@127.0.0.1", "pi.hole"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  wireguard:
+    image: linuxserver/wireguard:1.0.20250521
+    container_name: wireguard
+    restart: unless-stopped
+    depends_on:
+      - pihole
+    networks:
+      vpn_network:
+        ipv4_address: 10.2.0.3
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: ${TZ}
+      SERVERURL: ${SERVERURL}
+      SERVERPORT: 51820
+      PEERS: demo2
+      PEERDNS: '10.2.0.100'
+      INTERNAL_SUBNET: '10.13.13.0'
+      ALLOWEDIPS: '0.0.0.0/0'
+      LOG_CONFS: 'true'
+    volumes:
+      - ./wireguard/config:/config
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "51820:51820/udp"
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv4.ip_forward=1
+    healthcheck:
+      test: ["CMD", "test", "-f", "/config/wg_confs/wg0.conf"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+networks:
+  vpn_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.2.0.0/24
+          gateway: 10.2.0.1
