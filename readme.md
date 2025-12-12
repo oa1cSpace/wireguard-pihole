@@ -68,25 +68,22 @@ Use `env.template` to generate your `.env`, or edit `docker-compose.yml` directl
 ---
 
 ## 2. Download root hints for Unbound
-
 ```sh
 wget https://www.internic.net/domain/named.root -O unbound/root.hints
 ```
 
----
-
-## 3. Create Unbound configuration
-
+ Set a cron job
 ```sh
-cat > unbound/unbound.conf << 'EOF'
-# (your config unchanged)
-[... your Unbound config exactly as before ...]
-EOF
+crontab -e
+```
+update root hits every week
+```sh
+0 5 * * 1 path/to/update-root-hints.sh
 ```
 
 ---
 
-## 4. Start services
+## 3. Start services
 
 ```sh
 docker compose up -d
@@ -105,18 +102,17 @@ Recommended lists:
 
 # 🔐 WireGuard Client Management
 
-## Add a client
-
-```sh
-docker exec wireguard /app/add-peer
-```
-
 ## Add client with custom name
 
+- Add new peer in docker-compose.yml in wireguard service:
 ```sh
-docker exec wireguard /app/add-peer-with-name "iphone-john"
-docker exec wireguard /app/add-peer-with-name "laptop-work"
+ wireguard:
+    ...
+    PEERS: user1,user2,user3
+    ...
 ```
+- Reboot container.
+- In ```wireguard/config/``` will be generated a directroy with a new peer, config file & QR code.
 
 ## List clients
 
@@ -195,22 +191,6 @@ docker compose logs wireguard | tail -50
 docker exec wireguard ip a show wg0
 ```
 
----
-
-# 📤 Exporting Config Files
-
-### QR code
-
-```sh
-docker exec wireguard /app/show-peer 1
-docker cp wireguard:/config/peer1/peer1.png ~/Desktop/
-```
-
-### .conf file
-
-```sh
-docker cp wireguard:/config/peer2/peer2.conf ~/Desktop/laptop.conf
-```
 
 ---
 
